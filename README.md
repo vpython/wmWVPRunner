@@ -28,6 +28,26 @@ You'll need to set a value for PUBLIC_TRUSTED_HOST in the .env file, e.g.:
 
 There is a `sample.env` for your reference. you can: `cp sample.env .env` and then edit that .env file.
 
+## Settings that can change without a rebuild
+
+The runner reads `config.json`, next to its `index.html`:
+
+    {"PUBLIC_TRUSTED_HOST": "https://one.example,https://two.example",
+     "PUBLIC_PACKAGE_BASE_URL": "https://storage.googleapis.com/rswvprunner"}
+
+- `PUBLIC_TRUSTED_HOST`: the sites that may send it programs. Exact addresses, no wildcards.
+- `PUBLIC_PACKAGE_BASE_URL`: where the VPython library is loaded from.
+
+A setting that is missing or damaged keeps the value from the build.
+
+## Publishing
+
+`do_build.sh` builds with the values in `build.env` (see `build.env.sample`), writes them to `config.json`, and uploads the result. To try a version without touching the live one, give it a folder of its own, and other values if needed:
+
+    FOLDER=v9 PUBLIC_PACKAGE_BASE_URL=https://storage.googleapis.com/rswvprunner/v9 ./do_build.sh
+
+Without `FOLDER`, it replaces the live runner.
+
 ## Test harness
 
 A local test page is in `test/index.html`. It embeds the runner in an iframe and lets you send programs via `postMessage`. With `PUBLIC_TRUSTED_HOST="http://localhost:8080"` in your `.env` and `npm run dev` running, open a second terminal and run:
