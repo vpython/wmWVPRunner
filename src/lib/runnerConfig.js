@@ -4,7 +4,7 @@
 // rebuild. Whatever that file does not give properly keeps its built-in value.
 
 /** @param {unknown} list comma-separated addresses; exact sites only, no wildcards */
-function origins(list) {
+export function origins(list) {
 	if (typeof list !== 'string') return []
 	return list.split(',').flatMap((address) => {
 		try {
@@ -17,8 +17,14 @@ function origins(list) {
 }
 
 /** @param {unknown} url */
-function baseUrl(url) {
-	return typeof url === 'string' && /^https?:\/\//.test(url) ? url.replace(/\/+$/, '') : ''
+export function baseUrl(url) {
+	if (typeof url !== 'string') return ''
+	try {
+		const { protocol, href } = new URL(url.trim())
+		return /^https?:$/.test(protocol) ? href.replace(/\/+$/, '') : ''
+	} catch {
+		return ''
+	}
 }
 
 /**

@@ -10,7 +10,8 @@ set -e
 
 BUCKET=wmvprunner
 
-if [ -n "$FOLDER" ] && ! [[ "$FOLDER" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+# An empty FOLDER is refused too: it is probably a mistyped variable, not the live runner.
+if [ -n "${FOLDER+set}" ] && ! [[ "$FOLDER" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
     echo "ERROR: FOLDER must be one plain name, such as v9." >&2
     exit 1
 fi
@@ -24,9 +25,12 @@ given_host=$PUBLIC_TRUSTED_HOST
 given_base=$PUBLIC_PACKAGE_BASE_URL
 . ./build.env
 # Exported values win over a developer's .env, which stays as it is.
-export PUBLIC_TRUSTED_HOST=${given_host:-$PUBLIC_TRUSTED_HOST}
-export PUBLIC_PACKAGE_BASE_URL=${given_base:-$PUBLIC_PACKAGE_BASE_URL}
+PUBLIC_TRUSTED_HOST=${given_host:-$PUBLIC_TRUSTED_HOST}
+PUBLIC_PACKAGE_BASE_URL=${given_base:-$PUBLIC_PACKAGE_BASE_URL}
+export PUBLIC_TRUSTED_HOST=${PUBLIC_TRUSTED_HOST%$'\r'}  # build.env may have Windows line ends
+export PUBLIC_PACKAGE_BASE_URL=${PUBLIC_PACKAGE_BASE_URL%$'\r'}
 : "${PUBLIC_TRUSTED_HOST:?must be set in build.env}" "${PUBLIC_PACKAGE_BASE_URL:?must be set in build.env}"
+CONFIG=$(node make_config.mjs)  # stops here if a value is unusable
 
 echo "=== Tests ==="
 python3 test/test_async_transform.py
@@ -35,16 +39,18 @@ node --test test/*.test.mjs
 echo "=== Building for $PUBLIC_TRUSTED_HOST ==="
 npm run zip
 npm run build
-printf '{"PUBLIC_TRUSTED_HOST": "%s", "PUBLIC_PACKAGE_BASE_URL": "%s"}\n' \
-    "$PUBLIC_TRUSTED_HOST" "$PUBLIC_PACKAGE_BASE_URL" > build/config.json
+printf '%s\n' "$CONFIG" > build/config.json
 
 echo "=== Uploading to gs://$DEST ==="
 # One process: https://bugs.python.org/issue33725
 upload() { gsutil -o GSUtil:parallel_process_count=1 -m -h "Cache-Control:$1" cp -r "${@:2}" "gs://$DEST"; }
-gsutil cors set cors.json "gs://$BUCKET" || echo "Warning: CORS set failed, continuing anyway..."
+if [ -z "$FOLDER" ]; then  # this setting is for the whole bucket, so a trial leaves it alone
+    gsutil cors set cors.json "gs://$BUCKET" || echo "Warning: CORS set failed, continuing anyway..."
+fi
 
 # Nothing is deleted, and the page goes last, once all the files it needs are there.
 # Names in _app change with their contents, so an open page keeps the ones it has.
+# Keep _app and favicon.png together: copied alone to a new folder, _app would lose its name.
 upload "public, max-age=3600" build/_app build/favicon.png
 upload "no-cache" build/vpython.zip build/*.whl build/config.json
 upload "no-cache, no-store, must-revalidate" build/index.html

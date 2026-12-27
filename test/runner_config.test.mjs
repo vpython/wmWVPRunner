@@ -44,3 +44,8 @@ test('a config.json that never arrives does not hold up the runner', async () =>
 	assert.deepEqual(await load(never, 20), builtIn)
 	clearTimeout(keepAlive)
 })
+
+test('spaces and capitals in the library address do no harm', async () => {
+	const body = JSON.stringify({ PUBLIC_PACKAGE_BASE_URL: ' HTTPS://Lib.example/v9/ ' })
+	assert.deepEqual(await load(serving(body)), { ...builtIn, packageBaseUrl: 'https://lib.example/v9' })
+})

@@ -65,27 +65,7 @@ No amount of JavaScript delays, Python code modifications, or import restructuri
 
 **File**: `do_build.sh`
 
-```bash
-# Build vpython package first
-npm run zip
-
-# Clean old artifacts
-gsutil -m rm -r gs://wmvprunner/_app/ 2>/dev/null || true
-gsutil rm gs://wmvprunner/index.html gs://wmvprunner/favicon.png 2>/dev/null || true
-
-# Set CORS on bucket
-gsutil cors set cors.json gs://wmvprunner
-
-# Build the app (vpython.zip lands in build/ via static/)
-npm run build
-
-# Upload with cache headers
-gsutil -m -h "Cache-Control:public, max-age=3600" cp -r build/* gs://wmvprunner/
-
-# Set proper content types and no-cache for index
-gsutil setmeta -h "Cache-Control:no-cache, no-store, must-revalidate" gs://wmvprunner/index.html
-gsutil -m setmeta -h "Content-Type:application/zip" -h "Cache-Control:no-cache" gs://wmvprunner/vpython.zip
-```
+Builds first, then uploads, with `index.html` last; it deletes nothing in the bucket. `FOLDER=name` uploads to a folder of its own instead of replacing the live runner. See "Publishing" in `README.md`.
 
 ## Key Files
 
@@ -127,16 +107,16 @@ Note: While there are multiple imports of the same modules, Python's import syst
 
 ## Environment Variables
 
-- `PUBLIC_TRUSTED_HOST` - Parent window origin for postMessage security
-  - Set in `.env` file
-  - Injected at build time
-  - Used to validate incoming messages
+- `PUBLIC_TRUSTED_HOST` - Sites that may send programs (exact origins, comma-separated)
+- `PUBLIC_PACKAGE_BASE_URL` - Where the VPython library is loaded from
+
+Both are read from `config.json`, next to `index.html`, when the page loads (`src/lib/runnerConfig.js`). The values from the build (`.env`, or `build.env` with `do_build.sh`) are used if that file is missing or damaged.
 
 ## Security Considerations
 
 ### Message Validation
 `src/routes/+page.svelte:43-56` validates:
-- Origin matches `PUBLIC_TRUSTED_HOST`
+- Origin is one of the sites in `PUBLIC_TRUSTED_HOST`
 - Message data exists and is a string
 - Prevents execution of untrusted code
 

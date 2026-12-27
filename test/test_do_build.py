@@ -19,13 +19,17 @@ class DoBuild(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir)
         shutil.copy(ROOT / 'do_build.sh', self.dir)
-        shutil.copy(ROOT / 'cors.json', self.dir)
+        for name in ('cors.json', 'package.json', 'make_config.mjs'):
+            if (ROOT / name).exists():
+                shutil.copy(ROOT / name, self.dir)
+        (self.dir / 'src/lib').mkdir(parents=True)
+        shutil.copy(ROOT / 'src/lib/runnerConfig.js', self.dir / 'src/lib')
         (self.dir / 'build.env').write_text(BUILD_ENV)
         (self.dir / '.env').write_text('PUBLIC_TRUSTED_HOST=http://localhost:8080\n')
         (self.dir / 'bin').mkdir()
         self.log = self.dir / 'calls.log'
 
-    def run_script(self, fail_build=False, **env):
+    def run_script(self, fail_build=False, fail_upload=None, **env):
         def tool(name, body):
             path = self.dir / 'bin' / name
             path.write_text(f'#!/bin/sh\necho "{name} $*" >> "{self.log}"\n{body}\nexit 0\n')
@@ -35,8 +39,10 @@ class DoBuild(unittest.TestCase):
             'touch build/vpython.zip build/favicon.png build/x.whl build/_app/a.js')
         tool('npm', f'if [ "$2" = build ]; then {build}; fi')
         tool('python3', '')
-        tool('node', '')
-        tool('gsutil', '')
+        # The settings are really checked; the runner's own tests are not run again here.
+        tool('node', f'case "$*" in *make_config*) exec "{shutil.which("node")}" "$@";; esac')
+        tool('gsutil', f'case "$*" in *{fail_upload}*) exit 1;; esac' if fail_upload else '')
+        self.log.unlink(missing_ok=True)
         result = subprocess.run(['bash', 'do_build.sh'], cwd=self.dir, capture_output=True, text=True,
                                 env={'PATH': f"{self.dir / 'bin'}:{os.environ['PATH']}", **env})
         return result, self.log.read_text().splitlines() if self.log.exists() else []
@@ -70,10 +76,44 @@ class DoBuild(unittest.TestCase):
         self.assertIn('https://storage.googleapis.com/wmvprunner/v9/index.html', result.stdout)
 
     def test_odd_folder_names_are_refused(self):
-        for folder in ('../x', '/', 'a b', '_app'):
+        for folder in ('', '../x', '/', 'a b', '_app'):  # '': an unset variable must not mean the live copy
             result, calls = self.run_script(FOLDER=folder)
             self.assertNotEqual(result.returncode, 0, folder)
             self.assertEqual(self.uploads(calls), [])
+
+    def test_folder_leaves_the_settings_of_the_whole_bucket_alone(self):
+        _, calls = self.run_script(FOLDER='v9')
+        self.assertEqual([c for c in calls if ' cors ' in c], [])
+        _, calls = self.run_script()
+        self.assertEqual(len([c for c in calls if ' cors ' in c]), 1)
+
+    def test_bad_settings_stop_the_script_before_the_build(self):
+        for env in ({'PUBLIC_TRUSTED_HOST': 'beta.example'},
+                    {'PUBLIC_TRUSTED_HOST': 'https://beta.example,htps://www.example'},
+                    {'PUBLIC_TRUSTED_HOST': 'https://*.example'},
+                    {'PUBLIC_PACKAGE_BASE_URL': 'lib.example'}):
+            result, calls = self.run_script(**env)
+            self.assertNotEqual(result.returncode, 0, env)
+            self.assertIn(list(env)[0], result.stderr)
+            self.assertEqual([c for c in calls if c.startswith(('npm', 'gsutil'))], [])
+
+    def test_windows_line_ends_in_build_env_do_no_harm(self):
+        (self.dir / 'build.env').write_bytes(BUILD_ENV.replace('\n', '\r\n').encode())
+        result, _ = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads((self.dir / 'build/config.json').read_text())['PUBLIC_PACKAGE_BASE_URL'],
+                         'https://lib.example')
+        self.assertEqual((self.dir / 'build/index.html').read_text(), 'https://beta.example\n')
+
+    def test_failed_upload_stops_before_the_page(self):
+        result, calls = self.run_script(fail_upload='vpython.zip')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('build/index.html', ' '.join(self.uploads(calls)))
+
+    def test_settings_file_is_never_cached(self):
+        _, calls = self.run_script()
+        [upload] = [c for c in self.uploads(calls) if 'build/config.json' in c]
+        self.assertIn('Cache-Control:no-cache', upload)
 
     def test_config_json_holds_the_production_values(self):
         self.run_script()

@@ -38,7 +38,15 @@ The runner reads `config.json`, next to its `index.html`:
 - `PUBLIC_TRUSTED_HOST`: the sites that may send it programs. Exact addresses, no wildcards.
 - `PUBLIC_PACKAGE_BASE_URL`: where the VPython library is loaded from.
 
-A setting that is missing or damaged keeps the value from the build.
+A setting that is missing or damaged keeps the value from the build. So to drop a site for good, also take it out of `build.env` and publish again.
+
+To change the live settings, edit a copy of the file and upload it. Without the header, Google may serve the old file for up to an hour:
+
+    gsutil -h "Cache-Control:no-cache" cp config.json gs://wmvprunner/config.json
+
+Put the same values in `build.env`: the next `do_build.sh` writes the file again from there.
+
+In development, `serve.sh` writes `static/config.json`, and that file then wins over `.env` with `npm run dev` too. Delete it to use `.env`.
 
 ## Publishing
 
