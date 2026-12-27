@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte'
 	import { setupGSCanvas, getPyodide } from '$lib/utils/utils'
 	import { PUBLIC_TRUSTED_HOST, PUBLIC_PACKAGE_BASE_URL } from '$env/static/public'
-	const trustedHosts = PUBLIC_TRUSTED_HOST.split(',').map((s) => s.trim())
+	import { loadRunnerConfig } from '$lib/runnerConfig'
 	let activeParentOrigin = '*'
 	function redirect_stdout(theText: string) {
 		if (mounted) {
@@ -80,12 +80,14 @@
 		'lib/glow/primitives.js',
 		'lib/glow/extrude.js',
 		'lib/glow/shaders.gen.js',
-	].map((f) => `${PUBLIC_PACKAGE_BASE_URL}/${f}`)
+	]
 
 	onMount(async () => {
 		console.log('=== wmWVPRunner v2.0.2 - Using Pyodide v0.29.4 ===')
-		console.log('Public host =', PUBLIC_TRUSTED_HOST)
 		mounted = true
+		// Before 'ready' is posted below: the parent holds the program until then.
+		const { trustedHosts, packageBaseUrl } = await loadRunnerConfig({ PUBLIC_TRUSTED_HOST, PUBLIC_PACKAGE_BASE_URL })
+		console.log('Trusted hosts =', trustedHosts.join(', '), '| library =', packageBaseUrl)
 		window.addEventListener('message', (e) => {
 			if (!trustedHosts.includes(e.origin)) {
 				return
@@ -105,8 +107,8 @@
 				program_lines[0] = '#' + program_lines[0]
 				program = program_lines.join('\n')
 				const loadBase = obj.unpackaged
-					? (cb: () => void) => addScripts(unpackagedLibs, cb)
-					: (cb: () => void) => addScript(`${PUBLIC_PACKAGE_BASE_URL}/package/glow.${obj.version}.min.js`, cb)
+					? (cb: () => void) => addScripts(unpackagedLibs.map((f) => `${packageBaseUrl}/${f}`), cb)
+					: (cb: () => void) => addScript(`${packageBaseUrl}/package/glow.${obj.version}.min.js`, cb)
 				// Load MathJax (v2.7.0, Hub API) only when the program uses it,
 				// mirroring classic GlowScript's runner. It MUST load before the
 				// glow library, which configures MathJax (delimiters,
