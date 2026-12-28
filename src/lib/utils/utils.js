@@ -1,3 +1,5 @@
+import { preloadCorrectedPyodide } from './pyodideNumbers'
+
 const mpipCode = `import micropip
 await micropip.install('/cyvector-0.1-cp311-cp311-emscripten_3_1_39_wasm32.whl')
 `
@@ -14,6 +16,7 @@ export const getPyodide = async (stdOutRedir, stdErrRedir, url) => {
 		const t1 = performance.now()
 		console.log(`[${t1.toFixed(2)}ms] (+${(t1-t0).toFixed(2)}ms) Loading Pyodide`)
 
+		if (await preloadCorrectedPyodide(url)) console.log('Safari number correction loaded')
 		pyodide = await loadPyodide({
 			indexURL: url,
 			stdout: stdOutRedir ? stdOutRedir : null,
